@@ -31,17 +31,65 @@ function Editable({value,onSave,placeholder,emphasis=false,autoFocus=false,clear
 const sanitize=html=>DOMPurify.sanitize(html,{ALLOWED_TAGS:['p','div','br','strong','b','em','i','u','ul','ol','li'],ALLOWED_ATTR:[]});
 const entryHtml=(value,html)=>html!=null?sanitize(html):String(value||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
 
+function webUrl(value){
+ try{
+  const url=new URL(value.trim());
+  return url.protocol==='https:'||url.protocol==='http:'?url.href:null;
+ }catch{return null}
+}
+
+function readCardNote(html){
+ const template=document.createElement('template');
+ template.innerHTML=html||'';
+ const list=template.content.querySelector(':scope > ul[data-note-links]')||
+  Array.from(template.content.children).find(element=>element.matches('ul[data-note-links]'));
+ const links=list?Array.from(list.querySelectorAll('a[href]'),anchor=>webUrl(anchor.getAttribute('href'))).filter(Boolean):[];
+ list?.remove();
+ return {body:sanitize(template.innerHTML),links:[...new Set(links)]};
+}
+
+function writeCardNote(body,links){
+ if(!links.length)return body;
+ // Keep links with the existing rich-text note so both save in one update.
+ const list=document.createElement('ul');
+ list.setAttribute('data-note-links','');
+ for(const url of links){
+  const item=document.createElement('li');
+  const link=document.createElement('a');
+  link.href=url;
+  link.textContent=url;
+  item.append(link);
+  list.append(item);
+ }
+ return body+list.outerHTML;
+}
+
 function Entry({value,html,onSave,onTitleSave,emphasis=false,kind='card'}){
  const [expanded,setExpanded]=useState(false),[status,setStatus]=useState(''),[problem,setProblem]=useState('');
+ const [links,setLinks]=useState([]),[urlDraft,setUrlDraft]=useState(''),[linkError,setLinkError]=useState('');
  const dialog=useRef(null),trigger=useRef(null);
- const editor=useRef(null),timer=useRef(null),queue=useRef(Promise.resolve()),lastSaved=useRef(sanitize(html||'')),saveSession=useRef(null);
- useEffect(()=>{if(!expanded)lastSaved.current=sanitize(html||'')},[value,html,expanded]);
- useEffect(()=>{if(!expanded)return;const previousOverflow=document.body.style.overflow;document.body.style.overflow='hidden';dialog.current.showModal();editor.current.innerHTML=lastSaved.current;editor.current.focus();return()=>{document.body.style.overflow=previousOverflow;trigger.current?.focus()}},[expanded]);
+ const editor=useRef(null),timer=useRef(null),queue=useRef(Promise.resolve()),lastSaved=useRef(''),saveSession=useRef(null);
+ const initialBody=useRef(''),linksDraft=useRef([]);
+ const openEditor=()=>{
+  const note=readCardNote(html);
+  initialBody.current=note.body;
+  linksDraft.current=note.links;
+  lastSaved.current=writeCardNote(note.body,note.links);
+  saveSession.current=onSave;
+  setLinks(note.links);
+  setUrlDraft('');
+  setLinkError('');
+  setStatus('');
+  setProblem('');
+  setExpanded(true);
+ };
+ useEffect(()=>{if(!expanded)return;const previousOverflow=document.body.style.overflow;document.body.style.overflow='hidden';dialog.current.showModal();editor.current.innerHTML=initialBody.current;editor.current.focus();return()=>{document.body.style.overflow=previousOverflow;trigger.current?.focus()}},[expanded]);
  useEffect(()=>()=>clearTimeout(timer.current),[]);
  const save=()=>{
   clearTimeout(timer.current);
   if(!editor.current)return queue.current;
-  const plain=editor.current.innerText.trim(),rich=plain?sanitize(editor.current.innerHTML):'',saveEntry=saveSession.current;
+  const plain=editor.current.innerText.trim(),saveEntry=saveSession.current;
+  const rich=writeCardNote(plain?sanitize(editor.current.innerHTML):'',linksDraft.current);
   if(!saveEntry)return Promise.resolve(false);
   setStatus('Saving…');setProblem('');
   const task=queue.current.then(async()=>{if(rich===lastSaved.current){setStatus('Saved');return true;}try{await saveEntry(plain,rich);lastSaved.current=rich;setStatus('Saved');return true}catch(error){setStatus('');setProblem(error.message||'Could not save. Try again.');return false}});
@@ -49,13 +97,45 @@ function Entry({value,html,onSave,onTitleSave,emphasis=false,kind='card'}){
  };
  const closeEditor=async()=>{
   const currentEditor=editor.current;
-  const draft=currentEditor.innerHTML;
-  if(await save()&&editor.current===currentEditor&&currentEditor.innerHTML===draft)setExpanded(false);
+  const body=currentEditor.innerHTML,savedLinks=linksDraft.current;
+  if(await save()&&editor.current===currentEditor&&currentEditor.innerHTML===body&&linksDraft.current===savedLinks)setExpanded(false);
  };
  const insertDateStamp=()=>{editor.current.focus();document.execCommand('insertHTML',false,`<strong>${formatDateStamp()}</strong><br><br><br>`);if(document.queryCommandState('bold'))document.execCommand('bold');changed()};
  const changed=()=>{setStatus('Unsaved');clearTimeout(timer.current);timer.current=setTimeout(save,600)};
+ const changeLinks=next=>{
+  linksDraft.current=next;
+  setLinks(next);
+  save();
+ };
+ const addLink=event=>{
+  event.preventDefault();
+  const url=webUrl(urlDraft);
+  if(!url){setLinkError('Enter a URL starting with https:// or http://.');return}
+  if(linksDraft.current.includes(url)){setLinkError('This link is already attached.');return}
+  setUrlDraft('');
+  setLinkError('');
+  changeLinks([...linksDraft.current,url]);
+ };
  return <div className={'entry '+(expanded?'expanded':'')}>
-  {expanded&&createPortal(<dialog ref={dialog} className="entry-dialog" aria-label={`Edit ${kind}`} onCancel={event=>{event.preventDefault();closeEditor()}}><div className="entry-dialog-heading">Card note<button type="button" className="close-entry" aria-label="Close card editor" onClick={closeEditor}><X size={22}/></button></div><label className="card-title-editor">Card title<Editable value={value} onSave={onTitleSave} placeholder="Card title"/></label><p className="note-save-hint">Notes save automatically. Clearing the note saves it as empty.</p><div className="rich-toolbar" role="toolbar" aria-label="Text formatting">{[['bold','Bold','B'],['italic','Italic','I'],['underline','Underline','U'],['insertUnorderedList','Bulleted list','• List'],['insertOrderedList','Numbered list','1. List']].map(([command,label,text])=><button key={command} type="button" aria-label={label} onMouseDown={e=>e.preventDefault()} onClick={()=>{editor.current.focus();document.execCommand(command);changed()}}>{text}</button>)}<button type="button" aria-label="Insert date stamp" onMouseDown={event=>event.preventDefault()} onClick={insertDateStamp}>Date stamp</button></div><div ref={editor} className={'rich-editor '+(emphasis?'emphasis':'')} contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit entry" aria-multiline="true" onInput={changed} onBlur={()=>{save()}} onPaste={event=>{event.preventDefault();document.execCommand('insertHTML',false,sanitize(event.clipboardData.getData('text/html'))||entryHtml(event.clipboardData.getData('text/plain')));changed()}}/><div className="editor-status" role="status">{problem||status}{problem&&<button onClick={save}>Retry</button>}</div></dialog>,document.body)}<button ref={trigger} className={'entry-preview '+(emphasis?'emphasis':'')} onClick={()=>{setStatus('');setProblem('');saveSession.current=onSave;lastSaved.current=sanitize(html||'');setExpanded(true)}} aria-label={`Edit ${kind}: ${value}`} aria-haspopup="dialog" aria-expanded={expanded}><span dangerouslySetInnerHTML={{__html:entryHtml(value)}}/></button>
+  {expanded&&createPortal(<dialog ref={dialog} className="entry-dialog" aria-label={`Edit ${kind}`} onCancel={event=>{event.preventDefault();closeEditor()}}><div className="entry-dialog-heading">Card note<button type="button" className="close-entry" aria-label="Close card editor" onClick={closeEditor}><X size={22}/></button></div><label className="card-title-editor">Card title<Editable value={value} onSave={onTitleSave} placeholder="Card title"/></label><p className="note-save-hint">Notes and links save automatically.</p>
+    <div className="card-note-layout">
+     <div className="card-note-body"><div className="rich-toolbar" role="toolbar" aria-label="Text formatting">{[['bold','Bold','B'],['italic','Italic','I'],['underline','Underline','U'],['insertUnorderedList','Bulleted list','• List'],['insertOrderedList','Numbered list','1. List']].map(([command,label,text])=><button key={command} type="button" aria-label={label} onMouseDown={e=>e.preventDefault()} onClick={()=>{editor.current.focus();document.execCommand(command);changed()}}>{text}</button>)}<button type="button" aria-label="Insert date stamp" onMouseDown={event=>event.preventDefault()} onClick={insertDateStamp}>Date stamp</button></div><div ref={editor} className={'rich-editor '+(emphasis?'emphasis':'')} contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit entry" aria-multiline="true" onInput={changed} onBlur={()=>{save()}} onPaste={event=>{event.preventDefault();document.execCommand('insertHTML',false,sanitize(event.clipboardData.getData('text/html'))||entryHtml(event.clipboardData.getData('text/plain')));changed()}}/></div>
+     <aside className="card-links" aria-label="Card links">
+      <form onSubmit={addLink} noValidate>
+       <label htmlFor="card-link-url">Links</label>
+       <div className="card-link-input">
+        <input id="card-link-url" type="url" aria-label="Link URL" aria-invalid={Boolean(linkError)} placeholder="https://example.com" value={urlDraft} onChange={event=>{setUrlDraft(event.target.value);setLinkError('')}}/>
+        <button type="submit">Add link</button>
+       </div>
+       {linkError&&<div className="link-error" role="alert">{linkError}</div>}
+      </form>
+      {links.length>0&&<ul>{links.map(url=><li key={url}>
+       <a href={url} target="_blank" rel="noopener noreferrer">{url}</a>
+       <button type="button" aria-label={`Remove link ${url}`} onClick={()=>changeLinks(linksDraft.current.filter(link=>link!==url))}><X size={16}/></button>
+      </li>)}</ul>}
+     </aside>
+    </div>
+    <div className="editor-status" role="status">{problem||status}{problem&&<button onClick={save}>Retry</button>}</div></dialog>,document.body)}<button ref={trigger} className={'entry-preview '+(emphasis?'emphasis':'')} onClick={openEditor} aria-label={`Edit ${kind}: ${value}`} aria-haspopup="dialog" aria-expanded={expanded}><span dangerouslySetInnerHTML={{__html:entryHtml(value)}}/></button>
  </div>
 }
 
