@@ -57,6 +57,7 @@ main{padding-top:16px}.sticky-new-item{position:sticky;top:0;z-index:30;margin-b
 .cell .row-category{margin-top:10px;padding-left:24px;flex-shrink:0}.note-cell:has(.previous-card){padding-bottom:10px}.cell>.entry{margin-top:6px;margin-bottom:2px}
 
 
+.first-card-header{display:contents}
 .first-card-actions{position:absolute;top:8px;right:9px;display:flex;align-items:center;gap:5px}
 .first-card-actions .next-card,.first-card-actions .archive-row{position:static}
 .dayflow-link{display:grid;place-items:center;min-width:26px;min-height:26px;border-radius:4px;color:#173f32;text-decoration:none;font-size:16px;touch-action:manipulation}
@@ -65,7 +66,6 @@ main{padding-top:16px}.sticky-new-item{position:sticky;top:0;z-index:30;margin-b
 .item-cell:has(.next-card) .card-meta{padding-right:95px}
 .item-cell:has(.archive-row[aria-label="Restore entire row"]) .card-meta{padding-right:94px}
 .item-cell:has(.archive-row[aria-label="Restore entire row"]):has(.next-card) .card-meta{padding-right:125px}
-@media(max-width:700px){.first-card-actions{right:5px}}
 .dayflow-link:hover{background:#edf2e8}.dayflow-link:focus-visible{outline:2px solid #173f32;outline-offset:2px}
 
 .card-meta .previous-card{position:static;flex:0 0 auto;padding:4px}
@@ -89,8 +89,8 @@ main{padding-top:16px}.sticky-new-item{position:sticky;top:0;z-index:30;margin-b
 @media(max-width:700px){
  .desktop-delete{display:none}
  .mobile-delete{display:block;margin-right:16px}
- .item-cell:has(.dayflow-link) .card-meta{padding-right:114px}
- .item-cell:has(.next-card) .card-meta{padding-right:148px}
- .item-cell:has(.archive-row[aria-label="Restore entire row"]) .card-meta{padding-right:144px}
- .item-cell:has(.archive-row[aria-label="Restore entire row"]):has(.next-card) .card-meta{padding-right:178px}
+ .first-card-header{display:flex;align-items:center;gap:5px}
+ .first-card-header .first-card-actions{position:static;flex-shrink:0}
+ .item-cell .first-card-header .card-meta{flex:1;min-width:0;flex-wrap:nowrap;justify-content:space-between;padding-right:0}
+ .first-card-header .card-meta time{white-space:normal;line-height:1.2}
 }
