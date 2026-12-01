@@ -14,7 +14,7 @@ The database schema is in `supabase/migrations`.
 
 ## Editing and completion
 
-Click a card to open its rich text editor. Bold, italic, underline, and lists are supported. Changes save automatically after a short pause and when leaving the editor. Use the X in the upper right to close it. The first card stays at the start of its row, followed by updates from newest to oldest. Card arrows scroll their own row. Each card has a synced Complete checkbox beside its left-aligned timestamp. Checked entries show a strikethrough. The A button in the upper right of any card archives its entire row, including every update. Open Archived above the board and choose Restore to retrieve a row.
+Click a card to open its rich text editor. Bold, italic, underline, and lists are supported. Changes save automatically after a short pause and when leaving the editor. Use the X in the upper right to close it. The first card stays at the start of its row, followed by updates from newest to oldest. Card arrows scroll their own row. Each card has a synced Complete checkbox beside its left-aligned timestamp. Checked entries show a strikethrough and move their row below active rows. The A button in the upper right of any card archives its entire row, including every update. Open Archived above the board and choose Restore to retrieve a row. DL on the first card permanently deletes the row and its updates after confirmation.
 
 Archived sequences appear in the Archived view. Older Later sequences remain on the active board.
 
@@ -26,4 +26,4 @@ When dictating a new item or update, end with “Category” followed by a categ
 
 ## Adding and moving rows
 
-New items appear first on the board. Click or touch a row’s handle, then another row’s handle to move the selected row to that position. Select the same handle again to cancel. The whole row moves with its updates.
+New items appear first on the board. Drag a row by its handle to move it vertically within the active or completed rows. You can also select its handle and then select the destination handle. Select the same handle again to cancel. The whole row moves with its updates.

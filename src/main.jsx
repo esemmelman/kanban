@@ -72,15 +72,19 @@ function CategoryInput({value,onSave}){
  return <label className="row-category"><input aria-label="Row category" list="categories" maxLength={80} placeholder="Uncategorized" value={text} disabled={saving} onChange={event=>setText(event.target.value)} onBlur={save} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();event.currentTarget.blur()}}}/></label>
 }
 
+const isCompletedRow=item=>Boolean(item.completed||item.kanban_notes.some(note=>note.completed));
+
 function App(){
  const [items,setItems]=useState([]),[loading,setLoading]=useState(true),[newItem,setNewItem]=useState(''),[adding,setAdding]=useState(false),[listening,setListening]=useState(false),[error,setError]=useState('');
  const [customCategory,setCustomCategory]=useState(false);
  const [newCategory,setNewCategory]=useState(''),[categoryFilter,setCategoryFilter]=useState('*');
  const [showArchived,setShowArchived]=useState(false),[archivingId,setArchivingId]=useState(null);
- const [selectedRow,setSelectedRow]=useState(null); const draggingId=useRef(null); const savingOrder=useRef(false); const itemsRef=useRef([]);
+ const [selectedRow,setSelectedRow]=useState(null),[draggedRow,setDraggedRow]=useState(null),[dropRow,setDropRow]=useState(null);
+ const [deletingId,setDeletingId]=useState(null);
+ const rowGesture=useRef(null),suppressGripClick=useRef(false),savingOrder=useRef(false),itemsRef=useRef([]),loadId=useRef(0);
  const recognitionRef=useRef(null); const voiceLimitTimer=useRef(null); const silenceTimer=useRef(null); const tapTimer=useRef(null); const lastTap=useRef(0); const voiceText=useRef(''); const cancelVoice=useRef(false); const heardSpeech=useRef(false);
  useEffect(()=>{itemsRef.current=items},[items]);
- const load=async()=>{if(draggingId.current||savingOrder.current)return;const {data,error}=await supabase.from('kanban_items').select('*, kanban_notes(*)').order('position').order('position',{referencedTable:'kanban_notes'});if(error)setError(error.message);else setItems((data||[]).map(item=>({
+ const load=async()=>{if(savingOrder.current)return;const requestId=++loadId.current;const {data,error}=await supabase.from('kanban_items').select('*, kanban_notes(*)').order('position').order('position',{referencedTable:'kanban_notes'});if(requestId!==loadId.current||savingOrder.current)return;if(error)setError(error.message);else setItems((data||[]).map(item=>({
   ...item,
   kanban_notes:item.kanban_notes.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))
  })));setLoading(false)};
@@ -94,6 +98,18 @@ function App(){
  const completeCard=(table,id,completed)=>saveCard(table,id,{completed});
  const addNote=async(itemId,position,content)=>{const {error}=await supabase.from('kanban_notes').insert({item_id:itemId,content,position});if(error){setError(error.message);throw error}await load()};
  const setArchived=async(item,archived)=>{setArchivingId(item.id);try{await saveCard('kanban_items',item.id,{archived,later:false});setSelectedRow(null)}catch{/* saveCard reports the error. */}finally{setArchivingId(null)}};
+ const deleteRow=async item=>{
+  if(deletingId||!window.confirm(`Permanently delete “${item.title}” and all its updates?`))return;
+  setDeletingId(item.id);
+  try{
+   const {error}=await supabase.from('kanban_items').delete().eq('id',item.id).select('id').single();
+   if(error)throw error;
+   setItems(current=>current.filter(row=>row.id!==item.id));
+   setSelectedRow(current=>current===item.id?null:current);
+   await load();
+  }catch(error){setError(error.message||'Could not delete the row.')}
+  finally{setDeletingId(null)}
+ };
  const showAdjacentCard=(event,direction)=>{
   const current=event.currentTarget.closest('.cell');
   const row=current.closest('.row');
@@ -101,15 +117,72 @@ function App(){
   const target=cards[cards.indexOf(current)+direction];
   if(target)row.scrollTo({left:row.scrollLeft+target.getBoundingClientRect().left-row.getBoundingClientRect().left,behavior:'smooth'});
  };
- const moveRow=overId=>{const from=itemsRef.current.findIndex(item=>item.id===draggingId.current);const to=itemsRef.current.findIndex(item=>item.id===overId);if(from<0||to<0||from===to)return;const reordered=[...itemsRef.current];const [moved]=reordered.splice(from,1);reordered.splice(to,0,moved);itemsRef.current=reordered;setItems(reordered)};
- const finishRowDrag=async()=>{if(!draggingId.current)return;const reordered=itemsRef.current;savingOrder.current=true;draggingId.current=null;const results=await Promise.all(reordered.map((item,position)=>supabase.from('kanban_items').update({position}).eq('id',item.id)));const failed=results.find(result=>result.error);if(failed)setError(failed.error.message);savingOrder.current=false;await load()};
- const handleGripTap=async(itemId,event)=>{event.stopPropagation();if(savingOrder.current)return;if(!selectedRow){setSelectedRow(itemId);navigator.vibrate?.(20);return}if(selectedRow===itemId){setSelectedRow(null);return}draggingId.current=selectedRow;moveRow(itemId);setSelectedRow(null);await finishRowDrag()};
+ const moveRow=async(fromId,toId)=>{
+  if(savingOrder.current||!toId||fromId===toId)return;
+  const current=itemsRef.current;
+  const from=current.findIndex(item=>item.id===fromId);
+  const to=current.findIndex(item=>item.id===toId);
+  if(from<0||to<0||isCompletedRow(current[from])!==isCompletedRow(current[to]))return;
+  const reordered=[...current];
+  const [moved]=reordered.splice(from,1);
+  reordered.splice(to,0,moved);
+  savingOrder.current=true;
+  itemsRef.current=reordered;
+  setItems(reordered);
+  try{
+   const results=await Promise.all(reordered.map((item,position)=>
+    item.position===position?null:supabase.from('kanban_items').update({position}).eq('id',item.id)
+   ));
+   const failed=results.find(result=>result?.error);
+   if(failed)throw failed.error;
+  }catch(error){setError(error.message||'Could not save row order.')}
+  finally{savingOrder.current=false;await load()}
+ };
+ const rowAtPointer=event=>document.elementFromPoint(event.clientX,event.clientY)?.closest('.row')?.dataset.rowId;
+ const startRowDrag=(itemId,event)=>{
+  if(event.button!==0||!event.isPrimary||savingOrder.current)return;
+  suppressGripClick.current=false;
+  rowGesture.current={itemId,pointerId:event.pointerId,startY:event.clientY,moved:false};
+  event.currentTarget.setPointerCapture(event.pointerId);
+ };
+ const trackRowDrag=event=>{
+  const gesture=rowGesture.current;
+  if(!gesture||event.pointerId!==gesture.pointerId)return;
+  if(!gesture.moved){
+   if(Math.abs(event.clientY-gesture.startY)<7)return;
+   gesture.moved=true;
+   setSelectedRow(null);
+   setDraggedRow(gesture.itemId);
+  }
+  const target=rowAtPointer(event);
+  setDropRow(target===gesture.itemId?null:target);
+ };
+ const endRowDrag=event=>{
+  const gesture=rowGesture.current;
+  if(!gesture||event.pointerId!==gesture.pointerId)return;
+  rowGesture.current=null;
+  setDraggedRow(null);
+  setDropRow(null);
+  if(!gesture.moved)return;
+  suppressGripClick.current=true;
+  if(event.type==='pointerup')moveRow(gesture.itemId,rowAtPointer(event));
+ };
+ const handleGripTap=(itemId,event)=>{
+  if(suppressGripClick.current){
+   suppressGripClick.current=false;
+   if(event.detail!==0)return;
+  }
+  if(savingOrder.current)return;
+  if(!selectedRow){setSelectedRow(itemId);navigator.vibrate?.(20);return}
+  setSelectedRow(null);
+  moveRow(selectedRow,itemId);
+ };
  const stopVoice=(shouldSave=false)=>{cancelVoice.current=!shouldSave;clearTimeout(voiceLimitTimer.current);clearTimeout(silenceTimer.current);recognitionRef.current?.stop()};
  const resetSilenceTimer=()=>{clearTimeout(silenceTimer.current);silenceTimer.current=setTimeout(()=>stopVoice(true),3000)};
  const startVoice=()=>{const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SpeechRecognition){setError('Voice dictation is not supported by this browser.');return}if(recognitionRef.current||listening)return;const recognition=new SpeechRecognition();const startingText=newItem.trim();let lastSpeechAt=0;voiceText.current=startingText;cancelVoice.current=false;heardSpeech.current=false;recognitionRef.current=recognition;recognition.continuous=true;recognition.interimResults=true;recognition.lang=navigator.language||'en-US';recognition.onstart=()=>{setListening(true);resetSilenceTimer();voiceLimitTimer.current=setTimeout(()=>stopVoice(true),10000)};recognition.onresult=event=>{const transcript=correctDictation(mergeSpeechResults(event.results));const combined=[startingText,transcript].filter(Boolean).join(' ');heardSpeech.current=Boolean(transcript);lastSpeechAt=Date.now();voiceText.current=combined;setNewItem(combined);resetSilenceTimer()};recognition.onerror=event=>{if(!['aborted','no-speech'].includes(event.error))setError(`Voice dictation: ${event.error}`)};recognition.onend=()=>{clearTimeout(voiceLimitTimer.current);clearTimeout(silenceTimer.current);recognitionRef.current=null;setListening(false);if(cancelVoice.current||!heardSpeech.current)return;const remaining=Math.max(0,3000-(Date.now()-lastSpeechAt));silenceTimer.current=setTimeout(async()=>{const parsed=parseDictation(voiceText.current);const clean=capitalizeFirstLetter(parsed.text);setNewItem(clean);if(parsed.category!==undefined){setNewCategory(parsed.category);setCustomCategory(false)}await saveNewItem(clean,parsed.category??newCategory)},remaining)};try{recognition.start()}catch{recognitionRef.current=null;setListening(false)}};
  const handleVoiceTap=()=>{const now=Date.now();if(now-lastTap.current<350){clearTimeout(tapTimer.current);lastTap.current=0;if(recognitionRef.current)stopVoice();return}lastTap.current=now;clearTimeout(tapTimer.current);tapTimer.current=setTimeout(()=>{lastTap.current=0;startVoice()},350)};
  const categories=[...new Set(items.map(item=>item.category||'').filter(Boolean))].sort((a,b)=>a.localeCompare(b));
- const visibleItems=items.filter(item=>Boolean(item.archived)===showArchived&&(categoryFilter==='*'||(item.category||'')===(categoryFilter===''?'':categoryFilter.slice(9))));
+ const visibleItems=items.filter(item=>Boolean(item.archived)===showArchived&&(categoryFilter==='*'||(item.category||'')===(categoryFilter===''?'':categoryFilter.slice(9)))).sort((a,b)=>Number(isCompletedRow(a))-Number(isCompletedRow(b)));
  const archivedCount=items.filter(item=>item.archived).length;
  return <main className={selectedRow?'drag-active':''}>
   {!showArchived&&<form className={`new-item sticky-new-item ${listening?'listening':''}`} onSubmit={addItem}><div className="new-item-title"><input aria-label="New item" disabled={adding} value={newItem} onChange={e=>setNewItem(e.target.value)} onPointerUp={handleVoiceTap} placeholder={listening?'Listening… speak now':adding?'Adding…':'Tap to dictate or type a new item…'}/><Mic className="voice-icon" size={20}/></div><div className="new-category"><select aria-label="Category" disabled={adding} value={customCategory?'new':newCategory?'category:'+newCategory:''} onChange={event=>{const value=event.target.value;setCustomCategory(value==='new');setNewCategory(value.startsWith('category:')?value.slice(9):'')}}><option value=""></option>{categories.map(category=><option key={category} value={'category:'+category}>{category}</option>)}<option value="new">+ New category…</option></select>{customCategory&&<input aria-label="New category" autoFocus maxLength={80} disabled={adding} value={newCategory} onChange={event=>setNewCategory(event.target.value)} placeholder="Enter new category"/>}</div><button className="add-item-button" disabled={adding||!newItem.trim()} type="submit">Add</button></form>}
@@ -119,8 +192,8 @@ function App(){
   <section className="board-shell">
    {loading?<div className="loading"><LoaderCircle className="spin"/>Loading your board…</div>:<>
     <div className="board">
-     {visibleItems.map(item=><div className={`row ${selectedRow===item.id?'selected':''}`} data-row-id={item.id} key={item.id}>
-      <div className={`cell item-cell ${item.completed?'completed':''} ${item.kanban_notes.length===0?'last-entry':''}`} title={item.title} onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.querySelector('.entry-preview')?.click()}}><button className="drag-handle" title={selectedRow===item.id?'Cancel move':selectedRow?'Move selected row here':'Select row to move'} aria-label={selectedRow===item.id?'Cancel move':selectedRow?'Move selected row here':'Select row to move'} aria-pressed={selectedRow===item.id} onClick={event=>handleGripTap(item.id,event)}><GripVertical size={20}/></button><CardMeta record={item} onComplete={v=>completeCard('kanban_items',item.id,v)}/><Entry key={`card:${item.id}`} emphasis value={item.title} html={item.rich_text} onSave={(v,h)=>updateItem(item.id,h)} onTitleSave={title=>saveCard('kanban_items',item.id,{title})}/><CategoryInput value={item.category} onSave={category=>saveCard('kanban_items',item.id,{category})}/><div className="first-card-actions">{item.kanban_notes.length>0&&<button className="next-card" onClick={event=>showAdjacentCard(event,1)} title="Show next card" aria-label="Show next card"><ArrowRight size={16}/></button>}<a className="dayflow-link" href="https://esemmelman.github.io/DayFlow/" target="_blank" rel="noopener noreferrer" aria-label="Open DayFlow" title="Open DayFlow">D</a><button className="delete archive-row" disabled={archivingId===item.id} onClick={()=>setArchived(item,!showArchived)} title={showArchived?'Restore entire row':'Archive entire row'} aria-label={showArchived?'Restore entire row':'Archive entire row'}>{showArchived?'Restore':'A'}</button></div></div>
+     {visibleItems.map(item=><div className={`row ${selectedRow===item.id?'selected':''} ${draggedRow===item.id?'dragging':''} ${dropRow===item.id?'drop-target':''}`} data-row-id={item.id} key={item.id}>
+      <div className={`cell item-cell ${item.completed?'completed':''} ${item.kanban_notes.length===0?'last-entry':''}`} title={item.title} onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.querySelector('.entry-preview')?.click()}}><button className="drag-handle" title={selectedRow===item.id?'Cancel move':selectedRow?'Move selected row here':'Select row to move'} aria-label={selectedRow===item.id?'Cancel move':selectedRow?'Move selected row here':'Select row to move'} aria-pressed={selectedRow===item.id} onPointerDown={event=>startRowDrag(item.id,event)} onPointerMove={trackRowDrag} onPointerUp={endRowDrag} onPointerCancel={endRowDrag} onLostPointerCapture={endRowDrag} onClick={event=>handleGripTap(item.id,event)}><GripVertical size={20}/></button><CardMeta record={item} onComplete={v=>completeCard('kanban_items',item.id,v)}/><Entry key={`card:${item.id}`} emphasis value={item.title} html={item.rich_text} onSave={(v,h)=>updateItem(item.id,h)} onTitleSave={title=>saveCard('kanban_items',item.id,{title})}/><div className="first-card-category"><CategoryInput value={item.category} onSave={category=>saveCard('kanban_items',item.id,{category})}/><button type="button" className="delete-row desktop-delete" disabled={Boolean(deletingId)} title="Delete entire row" aria-label="Delete entire row" onClick={()=>deleteRow(item)}>DL</button></div><div className="first-card-actions">{item.kanban_notes.length>0&&<button className="next-card" onClick={event=>showAdjacentCard(event,1)} title="Show next card" aria-label="Show next card"><ArrowRight size={16}/></button>}<button type="button" className="delete-row mobile-delete" disabled={Boolean(deletingId)} title="Delete entire row" aria-label="Delete entire row" onClick={()=>deleteRow(item)}>DL</button><a className="dayflow-link" href="https://esemmelman.github.io/DayFlow/" target="_blank" rel="noopener noreferrer" aria-label="Open DayFlow" title="Open DayFlow">D</a><button className="delete archive-row" disabled={archivingId===item.id} onClick={()=>setArchived(item,!showArchived)} title={showArchived?'Restore entire row':'Archive entire row'} aria-label={showArchived?'Restore entire row':'Archive entire row'}>{showArchived?'Restore':'A'}</button></div></div>
       {item.kanban_notes.map((note,index)=><React.Fragment key={note.id}><div className="connector"><ArrowRight size={15}/></div><div className={`cell note-cell ${note.completed?'completed':''} ${index===0?'last-entry':''}`} title={note.content} onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.querySelector('.entry-preview')?.click()}}><CardMeta record={note} onComplete={v=>completeCard('kanban_notes',note.id,v)} onPrevious={event=>showAdjacentCard(event,-1)}/><Entry key={`note:${note.id}`} kind="note" value={note.content} html={note.rich_text} onSave={(v,h)=>updateNote(note.id,h)} onTitleSave={content=>saveCard('kanban_notes',note.id,{content})}/><CategoryInput value={item.category} onSave={category=>saveCard('kanban_items',item.id,{category})}/>{index<item.kanban_notes.length-1&&<button className="next-card" onClick={event=>showAdjacentCard(event,1)} title="Show next card" aria-label="Show next card"><ArrowRight size={16}/></button>}<button className="delete archive-row" disabled={archivingId===item.id} onClick={()=>setArchived(item,!showArchived)} title={showArchived?'Restore entire row':'Archive entire row'} aria-label={showArchived?'Restore entire row':'Archive entire row'}>{showArchived?'Restore':'A'}</button></div></React.Fragment>)}
       {!showArchived&&<React.Fragment key={`add-${item.id}-${item.kanban_notes.length}`}><div className="connector"><ArrowRight size={15}/></div><div className="cell add-note"><Editable voice clearOnSave placeholder="Tap to dictate or type an update…" value="" onSave={async(v,category)=>{if(category!==undefined)await saveCard('kanban_items',item.id,{category});await addNote(item.id,item.kanban_notes.length,v)}}/></div></React.Fragment>}
      </div>)}
