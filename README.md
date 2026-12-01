@@ -26,4 +26,6 @@ When dictating a new item or update, end with “Category” followed by a categ
 
 ## Adding and moving rows
 
-New items appear first on the board. Drag a row by its handle to move it vertically within the active or completed rows. You can also select its handle and then select the destination handle. Select the same handle again to cancel. The whole row moves with its updates.
+The board starts listening for a new item when it opens if the browser allows microphone access. Tap the new-item field to start dictation manually.
+
+New items appear first on the board. Press and hold a card, then drag it vertically to move its row within the active or completed rows. You can also select its handle and then select the destination handle. Select the same handle again to cancel. The whole row moves with its updates.
