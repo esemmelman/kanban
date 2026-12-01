@@ -91,6 +91,6 @@ main{padding-top:16px}.sticky-new-item{position:sticky;top:0;z-index:30;margin-b
  .mobile-delete{display:block;margin-right:16px}
  .first-card-header{display:flex;align-items:center;gap:5px}
  .first-card-header .first-card-actions{position:static;flex-shrink:0}
- .item-cell .first-card-header .card-meta{flex:1;min-width:0;flex-wrap:nowrap;justify-content:space-between;padding-right:0}
+ .item-cell .first-card-header .card-meta{flex:1;min-width:0;flex-wrap:nowrap;column-gap:18px;padding-right:0}
  .first-card-header .card-meta time{white-space:normal;line-height:1.2}
 }
