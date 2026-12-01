@@ -14,7 +14,7 @@ The database schema is in `supabase/migrations`.
 
 ## Editing and completion
 
-Click a card to open its rich text editor. Bold, italic, underline, and lists are supported. Changes save automatically after a short pause and when leaving the editor. Use Done to close it. Each card has a synced Complete checkbox beside its left-aligned timestamp. Checked entries show a strikethrough. The A button in the upper right of any card archives its entire row, including every update. Open Archived above the board and choose Restore to retrieve a row.
+Click a card to open its rich text editor. Bold, italic, underline, and lists are supported. Changes save automatically after a short pause and when leaving the editor. Use the X in the upper right to close it. The first card stays at the start of its row, followed by updates from newest to oldest. Card arrows scroll their own row. Each card has a synced Complete checkbox beside its left-aligned timestamp. Checked entries show a strikethrough. The A button in the upper right of any card archives its entire row, including every update. Open Archived above the board and choose Restore to retrieve a row.
 
 Archived sequences appear in the Archived view. Older Later sequences remain on the active board.
 
