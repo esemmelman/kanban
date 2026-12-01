@@ -97,16 +97,21 @@ main{padding-top:16px}.sticky-new-item{position:sticky;top:0;z-index:30;margin-b
 
 .card-note-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,32%);gap:16px;align-items:start}
 .card-links{min-width:0;padding:12px;border:1px solid #d5d8d4;border-radius:8px;background:#f4f5ef}
-.card-links label{display:block;margin-bottom:8px;font-size:14px;color:#253c30}
-.card-link-input{display:flex;gap:6px}
-.card-link-input input{flex:1;min-width:0;width:100%;border:1px solid #aebbb0;border-radius:5px;padding:6px 8px;font-size:16px}
+.card-links h2{margin:0 0 10px;font-size:15px;color:#253c30}
+.card-link-form{display:grid;gap:8px}
+.card-links label{display:block;font-size:13px;color:#253c30}
+.card-links label span{color:#58645e}
+.card-link-form input{display:block;width:100%;min-width:0;margin-top:4px;border:1px solid #aebbb0;border-radius:5px;padding:6px 8px;font-size:16px}
 .card-links button{border:1px solid #d5d8d4;border-radius:5px;background:#fff;color:#173f32;padding:6px;cursor:pointer}
-.card-link-input button{flex-shrink:0;font-size:12px}
+.card-link-actions{display:flex;gap:6px;font-size:12px}
 .card-links ul{list-style:none;margin:10px 0 0;padding:0}
 .card-links li{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #d5d8d4}
 .card-links li a{flex:1;min-width:0;overflow-wrap:anywhere;color:#173f32;font-size:13px}
 .card-links li button{display:grid;place-items:center;flex-shrink:0}
-.link-error{margin-top:6px;color:#7d302b;font-size:12px}
+.link-error{color:#7d302b;font-size:12px}
+@media(min-width:701px){
+ .card-note-layout{grid-template-columns:minmax(0,54fr) minmax(230px,46fr)}
+}
 @media(max-width:620px){
  .card-note-layout{grid-template-columns:minmax(0,1fr);gap:12px}
  .card-note-layout .rich-editor{min-height:30dvh}

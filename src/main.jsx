@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createPortal} from 'react-dom';
 import {createClient} from '@supabase/supabase-js';
-import {ArrowLeft, ArrowRight, GripVertical, LoaderCircle, Mic, MoreHorizontal, X} from 'lucide-react';
+import {ArrowLeft, ArrowRight, GripVertical, LoaderCircle, Mic, MoreHorizontal, Pencil, X} from 'lucide-react';
 import DOMPurify from 'dompurify';
 import packageInfo from '../package.json';
 import './styles.css';
@@ -41,11 +41,17 @@ function webUrl(value){
 function readCardNote(html){
  const template=document.createElement('template');
  template.innerHTML=html||'';
- const list=template.content.querySelector(':scope > ul[data-note-links]')||
-  Array.from(template.content.children).find(element=>element.matches('ul[data-note-links]'));
- const links=list?Array.from(list.querySelectorAll('a[href]'),anchor=>webUrl(anchor.getAttribute('href'))).filter(Boolean):[];
+ const list=Array.from(template.content.children).find(element=>element.matches('ul[data-note-links]'));
+ const links=new Map();
+ for(const anchor of list?.querySelectorAll('a[href]')||[]){
+  const url=webUrl(anchor.getAttribute('href'));
+  if(url&&!links.has(url)){
+   const label=anchor.textContent.trim();
+   links.set(url,{url,name:label===url?'':label});
+  }
+ }
  list?.remove();
- return {body:sanitize(template.innerHTML),links:[...new Set(links)]};
+ return {body:sanitize(template.innerHTML),links:[...links.values()]};
 }
 
 function writeCardNote(body,links){
@@ -53,11 +59,11 @@ function writeCardNote(body,links){
  // Keep links with the existing rich-text note so both save in one update.
  const list=document.createElement('ul');
  list.setAttribute('data-note-links','');
- for(const url of links){
+ for(const {url,name} of links){
   const item=document.createElement('li');
   const link=document.createElement('a');
   link.href=url;
-  link.textContent=url;
+  link.textContent=name||url;
   item.append(link);
   list.append(item);
  }
@@ -67,9 +73,17 @@ function writeCardNote(body,links){
 function Entry({value,html,onSave,onTitleSave,emphasis=false,kind='card'}){
  const [expanded,setExpanded]=useState(false),[status,setStatus]=useState(''),[problem,setProblem]=useState('');
  const [links,setLinks]=useState([]),[urlDraft,setUrlDraft]=useState(''),[linkError,setLinkError]=useState('');
+ const [nameDraft,setNameDraft]=useState(''),[editingLink,setEditingLink]=useState(null);
  const dialog=useRef(null),trigger=useRef(null);
+ const linkName=useRef(null);
  const editor=useRef(null),timer=useRef(null),queue=useRef(Promise.resolve()),lastSaved=useRef(''),saveSession=useRef(null);
  const initialBody=useRef(''),linksDraft=useRef([]);
+ const resetLinkForm=()=>{
+  setUrlDraft('');
+  setNameDraft('');
+  setEditingLink(null);
+  setLinkError('');
+ };
  const openEditor=()=>{
   const note=readCardNote(html);
   initialBody.current=note.body;
@@ -77,8 +91,7 @@ function Entry({value,html,onSave,onTitleSave,emphasis=false,kind='card'}){
   lastSaved.current=writeCardNote(note.body,note.links);
   saveSession.current=onSave;
   setLinks(note.links);
-  setUrlDraft('');
-  setLinkError('');
+  resetLinkForm();
   setStatus('');
   setProblem('');
   setExpanded(true);
@@ -107,31 +120,49 @@ function Entry({value,html,onSave,onTitleSave,emphasis=false,kind='card'}){
   setLinks(next);
   save();
  };
- const addLink=event=>{
+ const submitLink=event=>{
   event.preventDefault();
   const url=webUrl(urlDraft);
   if(!url){setLinkError('Enter a URL starting with https:// or http://.');return}
-  if(linksDraft.current.includes(url)){setLinkError('This link is already attached.');return}
-  setUrlDraft('');
+  if(url!==editingLink&&linksDraft.current.some(link=>link.url===url)){setLinkError('This link is already attached.');return}
+  const link={url,name:nameDraft.trim()};
+  changeLinks(editingLink?linksDraft.current.map(current=>current.url===editingLink?link:current):[...linksDraft.current,link]);
+  resetLinkForm();
+ };
+ const editLink=(url,name)=>{
+  setEditingLink(url);
+  setUrlDraft(url);
+  setNameDraft(name);
   setLinkError('');
-  changeLinks([...linksDraft.current,url]);
+  linkName.current.focus();
+ };
+ const removeLink=url=>{
+  if(editingLink===url)resetLinkForm();
+  changeLinks(linksDraft.current.filter(link=>link.url!==url));
  };
  return <div className={'entry '+(expanded?'expanded':'')}>
   {expanded&&createPortal(<dialog ref={dialog} className="entry-dialog" aria-label={`Edit ${kind}`} onCancel={event=>{event.preventDefault();closeEditor()}}><div className="entry-dialog-heading">Card note<button type="button" className="close-entry" aria-label="Close card editor" onClick={closeEditor}><X size={22}/></button></div><label className="card-title-editor">Card title<Editable value={value} onSave={onTitleSave} placeholder="Card title"/></label><p className="note-save-hint">Notes and links save automatically.</p>
     <div className="card-note-layout">
      <div className="card-note-body"><div className="rich-toolbar" role="toolbar" aria-label="Text formatting">{[['bold','Bold','B'],['italic','Italic','I'],['underline','Underline','U'],['insertUnorderedList','Bulleted list','• List'],['insertOrderedList','Numbered list','1. List']].map(([command,label,text])=><button key={command} type="button" aria-label={label} onMouseDown={e=>e.preventDefault()} onClick={()=>{editor.current.focus();document.execCommand(command);changed()}}>{text}</button>)}<button type="button" aria-label="Insert date stamp" onMouseDown={event=>event.preventDefault()} onClick={insertDateStamp}>Date stamp</button></div><div ref={editor} className={'rich-editor '+(emphasis?'emphasis':'')} contentEditable suppressContentEditableWarning role="textbox" aria-label="Edit entry" aria-multiline="true" onInput={changed} onBlur={()=>{save()}} onPaste={event=>{event.preventDefault();document.execCommand('insertHTML',false,sanitize(event.clipboardData.getData('text/html'))||entryHtml(event.clipboardData.getData('text/plain')));changed()}}/></div>
      <aside className="card-links" aria-label="Card links">
-      <form onSubmit={addLink} noValidate>
-       <label htmlFor="card-link-url">Links</label>
-       <div className="card-link-input">
-        <input id="card-link-url" type="url" aria-label="Link URL" aria-invalid={Boolean(linkError)} placeholder="https://example.com" value={urlDraft} onChange={event=>{setUrlDraft(event.target.value);setLinkError('')}}/>
-        <button type="submit">Add link</button>
+      <h2>Links</h2>
+      <form className="card-link-form" onSubmit={submitLink} noValidate>
+       <label>Link name <span>(optional)</span>
+        <input ref={linkName} type="text" placeholder="Example website" value={nameDraft} onChange={event=>setNameDraft(event.target.value)}/>
+       </label>
+       <label>Link URL
+        <input type="url" aria-invalid={Boolean(linkError)} placeholder="https://example.com" value={urlDraft} onChange={event=>{setUrlDraft(event.target.value);setLinkError('')}}/>
+       </label>
+       <div className="card-link-actions">
+        <button type="submit">{editingLink?'Save link':'Add link'}</button>
+        {editingLink&&<button type="button" onClick={resetLinkForm}>Cancel</button>}
        </div>
        {linkError&&<div className="link-error" role="alert">{linkError}</div>}
       </form>
-      {links.length>0&&<ul>{links.map(url=><li key={url}>
-       <a href={url} target="_blank" rel="noopener noreferrer">{url}</a>
-       <button type="button" aria-label={`Remove link ${url}`} onClick={()=>changeLinks(linksDraft.current.filter(link=>link!==url))}><X size={16}/></button>
+      {links.length>0&&<ul>{links.map(({url,name})=><li key={url}>
+       <a href={url} title={url} target="_blank" rel="noopener noreferrer">{name||url}</a>
+       <button type="button" aria-label={`Edit link ${name||url}`} onClick={()=>editLink(url,name)}><Pencil size={16}/></button>
+       <button type="button" aria-label={`Remove link ${name||url}`} onClick={()=>removeLink(url)}><X size={16}/></button>
       </li>)}</ul>}
      </aside>
     </div>
